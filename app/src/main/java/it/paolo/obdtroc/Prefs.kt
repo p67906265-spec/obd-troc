@@ -20,4 +20,16 @@ class Prefs(ctx: Context) {
     var custom: List<CustomPid>
         get() = (p.getString("custom", "") ?: "").lines().mapNotNull { CustomPid.parse(it) }
         set(v) { p.edit().putString("custom", v.joinToString("\n") { it.serialize() }).apply() }
+
+    var gauges: List<String>
+        get() = p.getString("gauges", null)?.split(",")?.filter { it.isNotBlank() } ?: listOf("RPM", "SPEED")
+        set(v) { p.edit().putString("gauges", v.joinToString(",")).apply() }
+
+    var accent: Int
+        get() = p.getInt("accent", 0xFF00E5FF.toInt())
+        set(v) { p.edit().putInt("accent", v).apply() }
+
+    var bgIndex: Int
+        get() = p.getInt("bg", 1)
+        set(v) { p.edit().putInt("bg", v).apply() }
 }

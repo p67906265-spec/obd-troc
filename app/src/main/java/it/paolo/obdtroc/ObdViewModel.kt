@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,9 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     var dashKeys by mutableStateOf(prefs.dash)
     var columns by mutableStateOf(prefs.columns)
     var customPids by mutableStateOf(prefs.custom)
+    var gaugeKeys by mutableStateOf(prefs.gauges)
+    var accent by mutableStateOf(Color(prefs.accent))
+    var bgIndex by mutableStateOf(prefs.bgIndex)
 
     // Errori
     var dtcs by mutableStateOf<List<String>>(emptyList())
@@ -184,11 +189,20 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Cruscotto ----------
 
-    fun setDash(keys: List<String>, cols: Int) {
+    fun setDash(keys: List<String>, cols: Int, gauges: List<String>) {
         dashKeys = keys
         columns = cols
+        gaugeKeys = gauges
         prefs.dash = keys
         prefs.columns = cols
+        prefs.gauges = gauges
+    }
+
+    fun setTheme(color: Color, bg: Int) {
+        accent = color
+        bgIndex = bg
+        prefs.accent = color.toArgb()
+        prefs.bgIndex = bg
     }
 
     fun addCustom(c: CustomPid) {

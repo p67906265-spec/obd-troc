@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -66,6 +63,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private val vm: ObdViewModel by viewModels()
@@ -74,8 +93,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
+            val bgp = BG_PRESETS[vm.bgIndex.coerceIn(0, BG_PRESETS.lastIndex)]
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = vm.accent,
+                    onPrimary = Color.Black,
+                    surface = bgp.second,
+                    background = bgp.second,
+                    secondaryContainer = vm.accent.copy(alpha = 0.25f)
+                )
+            ) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(bgp.second, bgp.third)))
+                ) {
                     App(vm)
                 }
             }
@@ -121,7 +152,7 @@ fun App(vm: ObdViewModel) {
             }
         }
         val titles = listOf("Cruscotto", "Errori", "Avanzate")
-        TabRow(selectedTabIndex = tab) {
+        TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
             titles.forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
             }
@@ -158,78 +189,247 @@ fun App(vm: ObdViewModel) {
 
 // ---------------- Cruscotto ----------------
 
+val BG_PRESETS = listOf(
+    Triple("Nero", Color(0xFF05070A), Color(0xFF000000)),
+    Triple("Blu notte", Color(0xFF0B1426), Color(0xFF030712)),
+    Triple("Carbone", Color(0xFF181A1F), Color(0xFF0A0B0D))
+)
+
+private val ACCENTS = listOf(
+    Color(0xFF00E5FF), Color(0xFFFF2BD6), Color(0xFF39FF88), Color(0xFFFF9100),
+    Color(0xFFFF3D5A), Color(0xFFB388FF), Color(0xFFFFE600), Color(0xFFE0F2FF)
+)
+
+private val WARN_KEYS = setOf("RPM", "COOLANT", "OIL", "EGT1", "DPFIN")
+private val TEXT_MAIN = Color(0xFFE8F6FF)
+private val WARN_COLOR = Color(0xFFFF3D5A)
+
 @Composable
 fun DashboardTab(vm: ObdViewModel) {
     var showEdit by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
+    val accent = vm.accent
     val defs = vm.dashDefs()
+    val gauges = defs.filter { it.key in vm.gaugeKeys }
+    val tiles = defs.filter { it.key !in vm.gaugeKeys }
+    val cols = vm.columns
     Column(Modifier.fillMaxSize().padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Valori live", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-            TextButton(onClick = { showEdit = true }) { Text("Personalizza") }
+            Text("LIVE", Modifier.weight(1f), color = accent, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            TextButton(onClick = { showTheme = true }) { Text("Tema") }
+            TextButton(onClick = { showEdit = true }) { Text("Valori") }
         }
         if (defs.isEmpty()) {
-            Text("Nessun valore selezionato: tocca Personalizza.")
+            Text("Nessun valore selezionato: tocca Valori.")
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(vm.columns),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(defs, key = { it.key }) { d ->
-                Tile(d, vm.values[d.key], vm.columns)
+            items(gauges.chunked(2)) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (d in row) {
+                        Gauge(d, vm.values[d.key], accent, Modifier.weight(1f))
+                    }
+                    if (row.size < 2) Spacer(Modifier.weight(1f))
+                }
+            }
+            items(tiles.chunked(cols)) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (d in row) {
+                        Tile(d, vm.values[d.key], cols, accent, Modifier.weight(1f))
+                    }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
     if (showEdit) {
         EditDashDialog(vm) { showEdit = false }
     }
+    if (showTheme) {
+        ThemeDialog(vm) { showTheme = false }
+    }
 }
 
 @Composable
-fun Tile(d: PidDef, v: Double?, columns: Int) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text(d.name, style = MaterialTheme.typography.labelMedium)
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    fmt(v, d.decimals),
-                    fontSize = when (columns) {
-                        1 -> 56.sp
-                        2 -> 38.sp
-                        else -> 26.sp
-                    },
-                    fontWeight = FontWeight.Bold
+fun Gauge(d: PidDef, v: Double?, accent: Color, modifier: Modifier = Modifier) {
+    val frac = if (v != null && d.max > d.min) {
+        ((v - d.min) / (d.max - d.min)).coerceIn(0.0, 1.0).toFloat()
+    } else {
+        0f
+    }
+    val anim by animateFloatAsState(targetValue = frac, animationSpec = tween(300), label = "gauge")
+    val warn = anim > 0.85f && d.key in WARN_KEYS
+    val col = if (warn) WARN_COLOR else accent
+    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            val stroke = size.minDimension * 0.07f
+            val diam = size.minDimension - stroke * 2f
+            val tl = Offset((size.width - diam) / 2f, (size.height - diam) / 2f)
+            val arcSize = Size(diam, diam)
+            val sweep = 270f * anim
+            // traccia di fondo
+            drawArc(accent.copy(alpha = 0.15f), 135f, 270f, false, tl, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            // bagliore + arco valore
+            drawArc(col.copy(alpha = 0.22f), 135f, sweep, false, tl, arcSize, style = Stroke(stroke * 2.0f, cap = StrokeCap.Round))
+            drawArc(col, 135f, sweep, false, tl, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            // tacche interne
+            val c = center
+            val rOut = diam / 2f - stroke * 1.3f
+            val rIn = rOut - stroke * 0.5f
+            for (i in 0..20) {
+                val ang = Math.toRadians(135.0 + 270.0 * i / 20.0)
+                val isLong = i % 5 == 0
+                val r1 = if (isLong) rIn - stroke * 0.5f else rIn
+                drawLine(
+                    accent.copy(alpha = if (isLong) 0.85f else 0.35f),
+                    Offset(c.x + (r1 * cos(ang)).toFloat(), c.y + (r1 * sin(ang)).toFloat()),
+                    Offset(c.x + (rOut * cos(ang)).toFloat(), c.y + (rOut * sin(ang)).toFloat()),
+                    strokeWidth = if (isLong) 3f else 1.5f
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(d.unit, Modifier.padding(bottom = 6.dp))
             }
-            if (v != null && d.max > d.min) {
-                val f = ((v - d.min) / (d.max - d.min)).coerceIn(0.0, 1.0).toFloat()
-                LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+            // punto luminoso in cima all'arco
+            val endAng = Math.toRadians(135.0 + sweep.toDouble())
+            val rr = diam / 2f
+            val dot = Offset(c.x + (rr * cos(endAng)).toFloat(), c.y + (rr * sin(endAng)).toFloat())
+            drawCircle(col.copy(alpha = 0.35f), radius = stroke * 1.3f, center = dot)
+            drawCircle(Color.White, radius = stroke * 0.45f, center = dot)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(d.name.uppercase(), color = accent, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            Text(
+                fmt(v, d.decimals),
+                color = if (warn) WARN_COLOR else TEXT_MAIN,
+                fontSize = 32.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            Text(d.unit, color = accent.copy(alpha = 0.8f), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun Tile(d: PidDef, v: Double?, columns: Int, accent: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(14.dp)
+    val frac = if (v != null && d.max > d.min) {
+        ((v - d.min) / (d.max - d.min)).coerceIn(0.0, 1.0).toFloat()
+    } else {
+        0f
+    }
+    val anim by animateFloatAsState(targetValue = frac, animationSpec = tween(300), label = "tile")
+    val warn = anim > 0.85f && d.key in WARN_KEYS
+    val col = if (warn) WARN_COLOR else accent
+    Column(
+        modifier
+            .border(1.dp, col.copy(alpha = 0.55f), shape)
+            .background(Brush.verticalGradient(listOf(col.copy(alpha = 0.14f), Color.Transparent)), shape)
+            .padding(12.dp)
+    ) {
+        Text(d.name.uppercase(), color = accent, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                fmt(v, d.decimals),
+                color = if (warn) WARN_COLOR else TEXT_MAIN,
+                fontSize = when (columns) {
+                    1 -> 48.sp
+                    2 -> 30.sp
+                    else -> 21.sp
+                },
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(d.unit, color = accent.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        if (v != null && d.max > d.min) {
+            Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp)) {
+                val y = size.height / 2f
+                drawLine(col.copy(alpha = 0.18f), Offset(0f, y), Offset(size.width, y), strokeWidth = size.height, cap = StrokeCap.Round)
+                drawLine(col, Offset(0f, y), Offset(size.width * anim, y), strokeWidth = size.height, cap = StrokeCap.Round)
             }
         }
     }
 }
 
 @Composable
+fun ThemeDialog(vm: ObdViewModel, onDone: () -> Unit) {
+    var color by remember { mutableStateOf(vm.accent) }
+    var bg by remember { mutableIntStateOf(vm.bgIndex) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        confirmButton = {
+            TextButton(onClick = {
+                vm.setTheme(color, bg)
+                onDone()
+            }) { Text("Salva") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Annulla") } },
+        title = { Text("Tema") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Colore principale")
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    for (c in ACCENTS) {
+                        Box(
+                            Modifier.size(34.dp)
+                                .background(c, CircleShape)
+                                .border(if (c == color) 3.dp else 1.dp, Color.White.copy(alpha = if (c == color) 1f else 0.3f), CircleShape)
+                                .clickable { color = c }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Personalizzato")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("R", Modifier.width(18.dp))
+                    Slider(value = color.red, onValueChange = { color = color.copy(red = it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("G", Modifier.width(18.dp))
+                    Slider(value = color.green, onValueChange = { color = color.copy(green = it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("B", Modifier.width(18.dp))
+                    Slider(value = color.blue, onValueChange = { color = color.copy(blue = it) })
+                }
+                Box(Modifier.fillMaxWidth().height(10.dp).background(color, RoundedCornerShape(5.dp)))
+                Spacer(Modifier.height(10.dp))
+                Text("Sfondo")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BG_PRESETS.forEachIndexed { i, b ->
+                        FilterChip(selected = bg == i, onClick = { bg = i }, label = { Text(b.first) })
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
 fun EditDashDialog(vm: ObdViewModel, onDone: () -> Unit) {
     val sel = remember { mutableStateListOf<String>().apply { addAll(vm.dashKeys) } }
+    val gsel = remember { mutableStateListOf<String>().apply { addAll(vm.gaugeKeys) } }
     var cols by remember { mutableIntStateOf(vm.columns) }
     AlertDialog(
         onDismissRequest = onDone,
         confirmButton = {
             TextButton(onClick = {
-                vm.setDash(sel.toList(), cols)
+                vm.setDash(sel.toList(), cols, gsel.toList())
                 onDone()
             }) { Text("Salva") }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("Annulla") } },
-        title = { Text("Personalizza cruscotto") },
+        title = { Text("Valori del cruscotto") },
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Colonne:  ")
+                    Text("Colonne riquadri:  ")
                     for (n in 1..3) {
                         FilterChip(
                             selected = cols == n,
@@ -239,17 +439,30 @@ fun EditDashDialog(vm: ObdViewModel, onDone: () -> Unit) {
                         )
                     }
                 }
+                Text("Spunta i valori; \"tondo\" li mostra come strumento circolare.", style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(vm.availableDefs(), key = { it.key }) { d ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (d.key in sel) sel.remove(d.key) else sel.add(d.key)
-                            }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Checkbox(checked = d.key in sel, onCheckedChange = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(d.name)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).clickable {
+                                    if (d.key in sel) sel.remove(d.key) else sel.add(d.key)
+                                }
+                            ) {
+                                Checkbox(checked = d.key in sel, onCheckedChange = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(d.name)
+                            }
+                            if (d.key in sel && d.max > d.min) {
+                                FilterChip(
+                                    selected = d.key in gsel,
+                                    onClick = { if (d.key in gsel) gsel.remove(d.key) else gsel.add(d.key) },
+                                    label = { Text("tondo") }
+                                )
+                            }
                         }
                     }
                 }
